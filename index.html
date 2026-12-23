@@ -644,6 +644,11 @@
   #alertBell:hover, #alertBell.on { background:var(--n100); color:var(--n900); }
   #alertBell .abadge { position:absolute; top:-9px; right:-9px; min-width:16px; height:16px; padding:0 4px; border-radius:8px; background:#E5322D; color:#fff; font-size:10px; font-weight:600; line-height:16px; text-align:center; box-shadow:0 0 0 2px var(--n0); }
   #alertPanel { position:fixed; top:0; right:0; bottom:0; width:280px; z-index:45; background:var(--n0); border-left:1px solid var(--n200); box-shadow:var(--shadow-float); display:flex; flex-direction:column; }
+  @media (max-width:600px) {   /* 폰: 종은 왼쪽 위 메뉴 버튼과 같은 줄(위쪽 44px 띠)에 두고, 본문은 오른쪽 빈칸 없이 전체 너비 */
+    body.explore main { padding-right:18px; }
+    #alertBell { top:10px; right:10px; }
+    #alertPanel { width:min(320px, 86vw); }
+  }
   #alertPanel .ahead { display:flex; align-items:center; gap:8px; height:38px; margin:20px 18px 0; }
   #alertPanel .attl { font-size:16px; font-weight:600; letter-spacing:-0.25px; color:var(--n900); }
   #alertPanel .acount { font-size:13px; font-weight:600; color:#E5322D; }
