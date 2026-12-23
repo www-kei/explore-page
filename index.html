@@ -693,6 +693,9 @@
   #ghSetup .ghcard { width:100%; max-width:420px; background:#fff; border-radius:12px; padding:18px; }
   #ghSetup p { margin:8px 0 12px; color:var(--sub); font-size:14px; }
   #ghSetup .ghrow { display:flex; gap:8px; }
+  #ghSetup .ghinfo { margin:-4px 0 12px; font-size:13px; }
+  #ghSetup .ghmsg { margin:10px 0 0; color:var(--danger); font-size:14px; word-break:break-all; }
+  #ghSetup .ghmsg:empty { display:none; }
   #ghSetup input { flex:1; min-width:0; height:40px; font-size:16px; padding:0 10px; border:1px solid var(--line); border-radius:7px; }
   #ghSetup button { height:40px; padding:0 16px; border-radius:7px; font-size:15px; }
 </style>
@@ -1284,13 +1287,37 @@ function ghNote(msg) {
 function ghTokenForm(why) {
   if (document.getElementById('ghSetup')) return;
   const box = el('div', { id: 'ghSetup' }), card = el('div', { className: 'ghcard' });
-  card.append(el('b', {}, 'GitHub 토큰'), el('p', {}, why || 'explore-data 저장소의 키워드를 이 기기에서 열려면 토큰을 한 번 넣어 주세요. 이 기기에만 저장됩니다.'));
-  const inp = el('input', { type: 'password', placeholder: 'github_pat_…', autocomplete: 'off', spellcheck: false });
-  const ok = el('button', { type: 'button', className: 'primary' }, '저장');
-  ok.onclick = () => { const v = inp.value.trim(); if (!v) return; localStorage.setItem(GH_TOKEN_KEY, v); location.reload(); };
+  const old = GH.token();
+  const desc = el('p', {}, why || 'explore-data 저장소의 키워드를 이 기기에서 열려면 토큰을 한 번 넣어 주세요. 이 기기에만 저장됩니다.');
+  card.append(el('b', {}, 'GitHub 토큰'), desc);
+  if (old) card.append(el('p', { className: 'ghinfo' }, `지금 저장된 토큰: ${old.slice(0, 15)}… (${old.length}자)`));
+  // 글자가 보이는 칸 (iOS가 password 칸에 '강력한 암호'를 넣는 것을 막고, 붙여 넣은 값을 확인할 수 있게)
+  const inp = el('input', { type: 'text', placeholder: 'github_pat_…', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: false });
+  const ok = el('button', { type: 'button', className: 'primary' }, '확인');
+  const msg = el('p', { className: 'ghmsg' });
+  // 저장 전에 GitHub에 한 번 물어 결과를 그대로 보여 줌
+  ok.onclick = async () => {
+    const v = inp.value.replace(/\s+/g, '');
+    if (!v) return;
+    if (!/^(github_pat_|ghp_)[A-Za-z0-9_]+$/.test(v)) { msg.textContent = `토큰 형식이 아닙니다: '${v.slice(0, 15)}…' (${v.length}자). github_pat_로 시작하는 긴 글자를 붙여 넣어 주세요(토큰 이름 아님).`; return; }
+    ok.disabled = true; msg.textContent = '확인 중…';
+    let code = 0;
+    try {
+      const r = await fetch(`https://api.github.com/repos/${GH_REPO}/contents/state.json`, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + v } });
+      code = r.status;
+    } catch (e) { code = -1; }
+    ok.disabled = false;
+    if (code === 200) { localStorage.setItem(GH_TOKEN_KEY, v); location.reload(); return; }
+    msg.textContent = {
+      401: `GitHub가 이 토큰을 거절했습니다(401). 복사가 잘렸거나 지워진 토큰입니다. (${v.slice(0, 15)}…, ${v.length}자 — 보통 93자)`,
+      403: '토큰은 맞지만 권한이 부족합니다(403). Repository permissions → Contents를 Read and write로 해 주세요.',
+      404: '토큰은 맞지만 explore-data에 접근할 수 없습니다(404). Repository access에서 explore-data를 골라 주세요.',
+      [-1]: '연결하지 못했습니다. 인터넷 연결을 확인해 주세요.',
+    }[code] || `확인하지 못했습니다 (응답 ${code}).`;
+  };
   inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !isIme(e)) ok.click(); });
   const row = el('div', { className: 'ghrow' }); row.append(inp, ok);
-  card.append(row); box.append(card); document.body.append(box);
+  card.append(row, msg); box.append(card); document.body.append(box);
   setTimeout(() => inp.focus(), 50);
 }
 let ghSnapCb = null;
