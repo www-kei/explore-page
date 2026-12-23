@@ -693,6 +693,7 @@
   #ghSetup .ghcard { width:100%; max-width:420px; background:#fff; border-radius:12px; padding:18px; }
   #ghSetup p { margin:8px 0 12px; color:var(--sub); font-size:14px; }
   #ghSetup .ghrow { display:flex; gap:8px; }
+  #ghSetup .ghlink { display:block; margin:0 0 12px; font-size:14px; color:var(--fg); }
   #ghSetup .ghinfo { margin:-4px 0 12px; font-size:13px; }
   #ghSetup .ghmsg { margin:10px 0 0; color:var(--danger); font-size:14px; word-break:break-all; }
   #ghSetup .ghmsg:empty { display:none; }
@@ -1291,6 +1292,9 @@ function ghTokenForm(why) {
   const desc = el('p', {}, why || 'explore-data 저장소의 키워드를 이 기기에서 열려면 토큰을 한 번 넣어 주세요. 이 기기에만 저장됩니다.');
   card.append(el('b', {}, 'GitHub 토큰'), desc);
   if (old) card.append(el('p', { className: 'ghinfo' }, `지금 저장된 토큰: ${old.slice(0, 15)}… (${old.length}자)`));
+  // 토큰 만들기 화면 (이름·기간·Contents 쓰기는 미리 채움. 저장소 explore-data 선택만 직접)
+  const mk = el('a', { className: 'ghlink', href: 'https://github.com/settings/personal-access-tokens/new?name=explore-iphone-' + new Date().toISOString().slice(2, 10).replace(/-/g, '') + '&description=explore+iPhone&expires_in=366&contents=write', target: '_blank', rel: 'noopener' }, '토큰 만들기 (GitHub) → Only select repositories에서 explore-data 선택 → Generate');
+  card.append(mk);
   // 글자가 보이는 칸 (iOS가 password 칸에 '강력한 암호'를 넣는 것을 막고, 붙여 넣은 값을 확인할 수 있게)
   const inp = el('input', { type: 'text', placeholder: 'github_pat_…', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: false });
   const ok = el('button', { type: 'button', className: 'primary' }, '확인');
