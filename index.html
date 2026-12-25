@@ -1989,7 +1989,7 @@ function remapSug() {
 function paintSug(ks) {
   remapSug(); ks = ks.map(k => sugPending.has(k) ? k : liveKw(k)).filter(Boolean);
   renderSugBox();
-  ks.forEach(k => { const li = rowOf(k); if (li && li._draw) li._draw(); });
+  ks.forEach(k => { const li = rowOf(k); if (li && li._drawSug) li._drawSug(); });   // 줄 전체를 다시 그리면 입력 중인 글자가 사라지므로 추천 칸만
 }
 // texts: 키워드별로 물어볼 말 (없으면 키워드 이름). 서브 키워드에서 찾으면 그 서브 이름 → 결과는 상위 키워드의 서브로
 async function suggestFor(ks, where = 'row', manual = false, texts = null) {
@@ -2639,9 +2639,15 @@ function renderKeyword(arr, item) {
     if ((item.rel || []).length) li.append(relRow, ...relPops);
     if (addRow) li.append(addRow);
     if (item.subs.length) li.append(subWrap);
-    const sp = sugPending.get(item);
-    if (sp && sp.where === 'row') li.append(sugPanel([item]));
     li.append(del, ...panels);
+    // 추천 칸만 바꿔 그림 (같은 줄의 입력칸은 그대로)
+    let sugEl = null;
+    li._drawSug = () => {
+      if (sugEl) { sugEl.remove(); sugEl = null; }
+      const sp = sugPending.get(item);
+      if (sp && sp.where === 'row') { sugEl = sugPanel([item]); li.insertBefore(sugEl, del); }
+    };
+    li._drawSug();
     li._edit = () => { name.focus(); name.select(); };
     li._sites = () => siteBtn.click();
     if (!sitePanel.hidden) requestAnimationFrame(() => placePop(sitePanel, siteBtn));
