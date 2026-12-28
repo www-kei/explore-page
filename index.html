@@ -3860,7 +3860,7 @@ function setupAlerts(ns) {
   document.addEventListener('keydown', e => { if (AL.open && e.key === 'Escape') closeAlerts(); });
 }
 const alertTime = s => { const t = Date.parse(s); return isNaN(t) ? 0 : t; };
-const alertBadge = () => AL.items.filter(a => alertTime(a.found) > alertTime(AL.openedAt) && !AL.read.has(a.id)).length;
+const alertBadge = () => AL.items.filter(a => !AL.read.has(a.id)).length;   // 종 숫자 = 안 읽은 글 전체 (패널을 열어도 읽기 전까지 남음)
 function openAlerts() { AL.open = true; paintAlerts(); AL.ns.markOpened().catch(() => {}); }
 function closeAlerts() { AL.open = false; paintAlerts(); }
 function paintAlerts() {
