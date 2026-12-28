@@ -614,11 +614,10 @@
   .kwwatch.ph { visibility:hidden; }
   html.explore { --indent:60px; }   /* 종 칸(24px + 간격 6px)만큼 서브·관련 검색어 들여쓰기도 늘림 */
   .addrow { display:flex; align-items:center; gap:8px; padding-left:var(--indent); }
-  li.kwrow > .addrow { grid-column:1 / -1; }
-  .addrow .addkind { font-size:12px; font-weight:600; color:var(--n600); white-space:nowrap; }
-  .addrow input { width:280px; height:30px; padding:0 10px; font-size:13px; border-radius:8px; background:var(--n0); border-color:var(--n350); }
-  .addrow .addhint { font-size:12px; color:var(--n400); white-space:nowrap; }
-  .addrow .abtn2 { height:30px; padding:0 12px; border-radius:8px; font-size:13px; font-weight:500; }   /* 입력칸과 같은 높이 */
+  li.kwrow > .addrow { grid-column:1 / -1; min-width:0; }
+  .addrow .addkind { flex:none; font-size:12px; font-weight:600; color:var(--n600); white-space:nowrap; }
+  .addrow input { flex:0 1 280px; width:280px; min-width:0; height:30px; padding:0 10px; font-size:13px; border-radius:8px; background:var(--n0); border-color:var(--n350); }
+  .addrow .abtn2 { flex:none; white-space:nowrap; height:30px; padding:0 12px; border-radius:8px; font-size:13px; font-weight:500; }   /* 입력칸과 같은 높이 */
   /* 관련 검색어 칩 (높이 24px) */
   .relrow { display:flex; flex-wrap:wrap; gap:6px; padding-left:var(--indent); }
   li.kwrow > .relrow { grid-column:1 / -1; }
@@ -2624,7 +2623,7 @@ function renderKeyword(arr, item) {
       ok.onmousedown = no.onmousedown = e => e.preventDefault();   // 버튼을 눌러도 입력칸 포커스 유지
       ok.onclick = () => finish(true);
       no.onclick = () => finish(false);
-      addRow.append(el('span', { className: 'addkind' }, kind === 'rel' ? '관련 검색어' : '서브 키워드'), inp, ok, no, el('span', { className: 'addhint' }, '쉼표로 여러 개 · Enter 추가 · Esc 취소'));
+      addRow.append(el('span', { className: 'addkind' }, kind === 'rel' ? '관련 검색어' : '서브 키워드'), inp, ok, no);
       requestAnimationFrame(() => inp.focus());
     }
 
