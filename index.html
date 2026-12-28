@@ -1894,6 +1894,8 @@ function siteHost(s) {
 // 아이콘으로 보일 사이트: 직접 정한 값(disp), 없으면 잘 알려진 사이트만 (작은 쇼핑몰은 favicon이 기본 아이콘이거나 없어서 글자로)
 const ICON_HOSTS = /(^|\.)(google\.com|daangn\.com|joongna\.com|aladin\.co\.kr|bookoa\.co\.kr|yes24\.com|amazon\.[a-z.]+|mercari\.com|ebay\.[a-z.]+|yahoo\.co\.jp|yahoo\.com|naver\.com|slrclub\.com|coupang\.com|kyobobook\.co\.kr)$/;
 const siteDisp = s => s.disp || (ICON_HOSTS.test(siteHost(s)) ? 'icon' : 'text');
+// /favicon.ico가 없고 페이지의 <link rel="icon">으로만 알려 주는 사이트의 파비콘 주소
+const FAVICONS = { 'www.kosho.or.jp': 'https://www.kosho.or.jp/user_data/packages/default/img/common/favicon_ec201503.ico' };
 function siteLetters(name) {
   const w = String(name || '').trim().split(/\s+/);
   return w.length > 1 ? (w[0][0] + w[w.length - 1][0]) : [...w[0]].slice(0, 2).join('');
@@ -1904,7 +1906,7 @@ function siteIcon(s) {
   const wrap = el('span', { className: 'sicon' });
   const letter = el('span', { className: 'sletter' }, shared ? siteLetters(s.name) : [...String(s.name || '?').trim()][0].toUpperCase());
   if (host && !shared) {
-    const img = el('img', { src: `https://${host}/favicon.ico`, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' });
+    const img = el('img', { src: FAVICONS[host] || `https://${host}/favicon.ico`, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer' });
     img.onerror = () => { img.remove(); wrap.classList.add('noimg'); };
     wrap.append(img, letter);
   } else wrap.classList.add('noimg'), wrap.append(letter);
