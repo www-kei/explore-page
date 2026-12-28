@@ -490,6 +490,8 @@
   .subline .kimgs { flex:none; margin-right:4px; }
   li.kwrow.drop-before { box-shadow:inset 0 2px 0 var(--ink); }
   li.kwrow.drop-after { box-shadow:inset 0 -2px 0 var(--ink); }
+  .subline.drop-before { box-shadow:0 -2px 0 var(--ink); border-radius:0; }   /* 서브끼리 순서 바꾸기 */
+  .subline.drop-after { box-shadow:0 2px 0 var(--ink); border-radius:0; }
   .subghost { position:fixed; left:0; top:0; z-index:90; padding:4px 10px; background:var(--n0); border:1px solid var(--n200); font-size:13px; pointer-events:none; }
   /* 크게 보기 */
   .viewer { position:fixed; inset:0; z-index:100; background:rgba(13,15,20,.92); display:flex; align-items:center; justify-content:center; outline:none; }
@@ -1936,7 +1938,7 @@ function pickImages(item, term, after) {
 }
 
 // ── 서브 키워드 선택·드래그 ──
-// 선택: ⋮⋮ 누르기 (Shift·⌘ = 여러 개). Delete = 삭제. 끌기: 다른 키워드 위 = 그 키워드의 서브로, 키워드 사이·분류 제목 = 독립 키워드로
+// 선택: ⋮⋮ 누르기 (Shift·⌘ = 여러 개). Delete = 삭제. 끌기: 같은 키워드의 서브 줄 사이 = 순서 바꾸기, 다른 키워드 위 = 그 키워드의 서브로, 키워드 사이·분류 제목 = 독립 키워드로
 const subSel = { item: null, terms: new Set() };
 function paintSubSel() {
   document.querySelectorAll('.subline').forEach(l => l.classList.toggle('subsel', subSel.item === l._item && subSel.terms.has(l._term)));
@@ -1959,7 +1961,7 @@ function duplicateSubs(item, terms) {
   terms.forEach(t => {
     let n = 2, name = `${t} ${n}`;
     while (item.subs.includes(name) || name === item.q) name = `${t} ${++n}`;
-    item.subs.push(name); made.push(name);
+    item.subs.splice(item.subs.indexOf(t) + 1, 0, name); made.push(name);
     if (item.subSites && item.subSites[t]) item.subSites[name] = item.subSites[t].slice();
     const im = imgsOf(item, t); if (im.length) setImgs(item, name, im.slice());
   });
@@ -2237,6 +2239,14 @@ function dropRect(li) {
   const bottom = sug ? sug.getBoundingClientRect().top : r.bottom;
   return { top: r.top, bottom, height: bottom - r.top };
 }
+// 같은 키워드 안에서 서브 순서 바꾸기: 고른 서브를 at 자리(지금 순서 기준)로. 바뀐 것이 없으면 false
+function moveSubs(item, terms, at) {
+  const pick = new Set(terms), rest = t => !pick.has(t);
+  const next = [...item.subs.slice(0, at).filter(rest), ...item.subs.filter(t => pick.has(t)), ...item.subs.slice(at).filter(rest)];
+  if (next.every((t, i) => t === item.subs[i])) return false;
+  item.subs = next;
+  return true;
+}
 function bindSubDrag(handle, line, item, arr, term) {
   handle.addEventListener('pointerdown', e => {
     if (e.button > 0) return;
@@ -2264,6 +2274,13 @@ function bindSubDrag(handle, line, item, arr, term) {
         else if (rel > .75) { li.classList.add('drop-after'); drop = { mode: 'kw', arr: li.parentNode._arr, at: li.parentNode._arr.indexOf(li._item) + 1 }; }
         else { li.classList.add('nest-target'); drop = { mode: 'nest', target: li._item }; }
       } else if (li && li._item === item && li.parentNode._arr) {
+        const lines = [...li.querySelectorAll('.subline')], rs = lines.map(l => l.getBoundingClientRect());
+        if (rs.length && ev.clientY >= rs[0].top && ev.clientY <= rs[rs.length - 1].bottom) {   // 서브 줄 사이 = 순서 바꾸기
+          const i = rs.findIndex(q => ev.clientY < q.top + q.height / 2), at = i < 0 ? lines.length : i;
+          if (i < 0) lines[at - 1].classList.add('drop-after'); else lines[at].classList.add('drop-before');
+          drop = { mode: 'order', at };
+          return;
+        }
         const r = dropRect(li);   // 자기 키워드의 위·아래 가장자리(추천 칸 위 포함) = 그 자리에 꺼내기
         if (ev.clientY - r.top < 10) { li.classList.add('drop-before'); drop = { mode: 'kw', arr: li.parentNode._arr, at: li.parentNode._arr.indexOf(item) }; }
         else if (r.bottom - ev.clientY < 10) { li.classList.add('drop-after'); drop = { mode: 'kw', arr: li.parentNode._arr, at: li.parentNode._arr.indexOf(item) + 1 }; }
@@ -2285,7 +2302,8 @@ function bindSubDrag(handle, line, item, arr, term) {
       ghost.remove(); document.body.classList.remove('is-dragging');
       const terms = item.subs.filter(t => subSel.terms.has(t));
       if (!drop || !terms.length) return;
-      if (drop.mode === 'nest') subsToSub(item, terms, drop.target);
+      if (drop.mode === 'order') { if (moveSubs(item, terms, drop.at)) { save(); render(); } }
+      else if (drop.mode === 'nest') subsToSub(item, terms, drop.target);
       else subsToKeywords(item, terms, drop.arr, drop.at);
     };
     window.addEventListener('pointermove', move, { passive: false });
@@ -2423,7 +2441,6 @@ function renderKeyword(arr, item) {
     const subPanels = [];
     const subWrap = el('div', { className: 'subterms' });
     const subBoxes = [];
-    item.subs.sort(strCompare);   // 서브 키워드도 숫자 → abc → ㄱㄴㄷ 순
     const buildSites = () => { fillLinks(sites, item.q, item.sites); subBoxes.forEach(([box, i]) => fillLinks(box, item.subs[i], subSitesOf(item.subs[i]))); };
     item.subs.forEach((term, i) => {
       const line = el('div', { className: 'subline' + (subSel.item === item && subSel.terms.has(term) ? ' subsel' : '') });
