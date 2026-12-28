@@ -583,6 +583,7 @@
   .site.ico.txt { padding:0 8px; }
   .site.ico .iname { font-size:12.5px; font-weight:500; white-space:nowrap; }
   .sitem .dsp { flex:none; }
+  .sitem .slang { flex:none; height:20px; }   /* 옆의 아이콘/글자 버튼과 같은 높이 */
   .sicon { position:relative; display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; flex:none; }
   .sicon img { width:16px; height:16px; border-radius:3px; object-fit:contain; }
   .sicon .sletter { display:none; }
@@ -859,6 +860,7 @@ const existing = ids => ids.filter(id => siteById(id));
 const DEFAULT_SITES = ['daangn', 'joongna'];
 // 추천 키워드 언어: [코드, 표시 이름, Claude에게 보낼 이름]
 const SUGGEST_LANGS = [['en', '영어', 'English'], ['ja', '일본어', 'Japanese'], ['zh', '중국어', 'Chinese (Simplified)'], ['ru', '러시아어', 'Russian'], ['de', '독일어', 'German']];
+const isJpUrl = u => /^https?:\/\/[^\/?#:]+\.jp(?=[\/?#:]|$)/i.test(String(u || ''));   // 일본 주소 사이트
 const langAbbr = code => code.toUpperCase();   // EN, JA, ZH, RU, DE
 let migratedOnce = false;   // 불러올 때 한 번 고친 데이터는 바로 저장 (다음에 또 고치지 않게)
 // 키워드(와 따로 사이트를 정한 서브 키워드)에 사이트 켜기
@@ -1056,7 +1058,7 @@ function normalize(s) {
   s = s || {};
   // 사이트 목록 (없으면 기본 목록). 당근·중고나라는 항상 있음
   const sites = (Array.isArray(s.sites) && s.sites.length ? s.sites : DEFAULT_SITE_LIST)
-    .map(x => ({ id: String(x.id), name: String(x.name || x.id), ...(x.kind ? { kind: x.kind } : { url: String(x.url || ''), ...(x.enc ? { enc: String(x.enc) } : {}) }), ...(x.sg ? { sg: String(x.sg) } : {}), ...(x.disp === 'icon' || x.disp === 'text' ? { disp: x.disp } : {}) }))
+    .map(x => ({ id: String(x.id), name: String(x.name || x.id), ...(x.kind ? { kind: x.kind } : { url: String(x.url || ''), ...(x.enc ? { enc: String(x.enc) } : {}) }), ...(x.sg ? { sg: String(x.sg) } : {}), ...(x.disp === 'icon' || x.disp === 'text' ? { disp: x.disp } : {}), ...(Array.isArray(x.langs) && x.langs.length ? { langs: x.langs.map(String).filter(c => SUGGEST_LANGS.some(l => l[0] === c)) } : {}) }))
     .filter(x => x.kind || x.url.includes(Q));
   DEFAULT_SITE_LIST.filter(d => d.kind && !sites.some(x => x.id === d.id)).reverse().forEach(d => sites.unshift({ ...d }));
   // 저장된 목록이 예전 버전이면 새 기본 사이트(헌책방)를 덧붙임 — 한 번만
@@ -1071,6 +1073,11 @@ function normalize(s) {
   const siteGroups = (Array.isArray(s.siteGroups) ? s.siteGroups : []).map(x => ({ id: String(x.id || uid()), title: String(x.title || '제목 없음'), open: x.open !== false, langs: Array.isArray(x.langs) ? x.langs.map(String).filter(c => SUGGEST_LANGS.some(l => l[0] === c)) : [] }));
   const sgIds = new Set(siteGroups.map(x => x.id));
   sites.forEach(x => { if (x.sg && !sgIds.has(x.sg)) delete x.sg; });
+  // 한 번만: 언어 태그 없는 분류에 든 일본 주소(.jp) 사이트에 일본어 태그 (불러온 뒤 syncSites로 다시 계산)
+  if (!s.siteLangV) sites.forEach(x => {
+    if ((x.langs || []).length || !isJpUrl(x.url) || ((siteGroups.find(g => g.id === x.sg) || {}).langs || []).length) return;
+    x.langs = ['ja']; migratedOnce = true;
+  });
   // 대분류·분류마다 고른 사이트 분류 (sgs). 예전 데이터는 이름이 같은 사이트 분류로 한 번 연결
   const sgOf = (x) => Array.isArray(x.sgs) ? x.sgs.map(String).filter(id => sgIds.has(id)) : siteGroups.filter(g => g.title.trim().toLowerCase() === String(x.title || '').trim().toLowerCase()).map(g => g.id);
   const supers = (Array.isArray(s.supers) ? s.supers : []).map(x => ({ id: String(x.id || uid()), title: String(x.title || '제목 없음'), open: x.open !== false, sites: (Array.isArray(x.sites) ? x.sites.map(String) : []).filter(id => normSiteIds.has(id)), sgs: sgOf(x) }));
@@ -1109,7 +1116,7 @@ function normalize(s) {
     [...loose, ...groups.flatMap(g => g.keywords)].forEach(k => { delete k.ex; delete k.subEx; });
     if (loose.length || groups.some(g => g.keywords.length)) migratedOnce = true;
   }
-  return { sitesV: SITES_V, baseOnV: 1, googleV: 1, ruleV: 1, sites, siteGroups, supers, top, loose, groups, trash, opts: { targets: [], supTargets: [], trashOpen: !!o.trashOpen, sitesOpen: o.sitesOpen !== false, sgBaseOpen: o.sgBaseOpen !== false, langsOpen: o.langsOpen !== false, linkMode: o.linkMode === 'group' ? 'group' : 'icon', similar: o.similar !== false, autoCheck: o.autoCheck === true, langs: Array.isArray(o.langs) ? o.langs.filter(x => SUGGEST_LANGS.some(l => l[0] === x)) : ['en', 'ja'] } };
+  return { sitesV: SITES_V, baseOnV: 1, googleV: 1, ruleV: 1, siteLangV: 1, sites, siteGroups, supers, top, loose, groups, trash, opts: { targets: [], supTargets: [], trashOpen: !!o.trashOpen, sitesOpen: o.sitesOpen !== false, sgBaseOpen: o.sgBaseOpen !== false, langsOpen: o.langsOpen !== false, linkMode: o.linkMode === 'group' ? 'group' : 'icon', similar: o.similar !== false, autoCheck: o.autoCheck === true, langs: Array.isArray(o.langs) ? o.langs.filter(x => SUGGEST_LANGS.some(l => l[0] === x)) : ['en', 'ja'] } };
 }
 
 // ─────────────────────────────────────────────
@@ -1132,7 +1139,7 @@ function trackChange() {
 }
 function restoreSnap(json) {
   const d = JSON.parse(json);
-  const n = normalize({ sitesV: SITES_V, baseOnV: 1, googleV: 1, ruleV: 1, sites: d.sites, siteGroups: d.siteGroups, supers: d.supers, top: d.top, loose: d.loose, groups: d.groups, trash: d.trash, opts: state.opts });
+  const n = normalize({ sitesV: SITES_V, baseOnV: 1, googleV: 1, ruleV: 1, siteLangV: 1, sites: d.sites, siteGroups: d.siteGroups, supers: d.supers, top: d.top, loose: d.loose, groups: d.groups, trash: d.trash, opts: state.opts });
   state.sites = n.sites; state.supers = n.supers; state.siteGroups = n.siteGroups; state.top = n.top; state.loose = n.loose; state.groups = n.groups; state.trash = n.trash;
   hist.last = dataSnap(); persist(); render(); paintHistory();
 }
@@ -3513,12 +3520,19 @@ function sgLangTags(sec) {
   b.onclick = () => { sgLangOpen = sgLangOpen === sec.id ? null : sec.id; renderSites(); };
   return b;
 }
+// 사이트마다 다는 언어 태그 (예: '책' 분류 안의 일본 서점). 안 고르면 사이트 분류의 언어를 따름
+function siteLangTag(site) {
+  const label = ls => SUGGEST_LANGS.filter(l => ls.includes(l[0])).map(l => l[1]).join(', '), own = label(site.langs || []), all = label(siteLangs(site));
+  const b = el('button', { type: 'button', className: 'ltag more slang' + (sgLangOpen === site.id ? ' open' : '') + (own ? ' has' : ''), title: (own ? `이 사이트의 언어: ${own}` : `사이트 분류를 따름: ${all || '국내'}`) + '\n언어를 고르면 그 언어 키워드와 영어 키워드에만 켜집니다', 'aria-label': '사이트 언어', innerHTML: LANG_ICON });
+  b.onclick = () => { sgLangOpen = sgLangOpen === site.id ? null : site.id; renderSites(); };
+  return b;
+}
 function sgLangPicker(sec) {
   const row = el('div', { className: 'catpanel pop sglangpick' });
   SUGGEST_LANGS.forEach(([code, name]) => {
-    const on = sec.langs.includes(code);
+    const on = (sec.langs || []).includes(code);
     const t = el('button', { type: 'button', className: 'ltag add' + (on ? ' on' : '') }, `${langAbbr(code)} ${name}`);
-    t.onclick = () => { sec.langs = SUGGEST_LANGS.map(l => l[0]).filter(c => c === code ? !on : sec.langs.includes(c)); save(); renderSites(); };
+    t.onclick = () => { sec.langs = SUGGEST_LANGS.map(l => l[0]).filter(c => c === code ? !on : (sec.langs || []).includes(c)); save(); render(); };
     row.append(t);
   });
   return row;
@@ -3602,6 +3616,7 @@ function renderSites() {
     row.append(grip, name);
     const dsp = el('button', { type: 'button', className: 'ltag add dsp' + (siteDisp(site) === 'icon' ? ' on' : ''), title: '링크를 아이콘으로 보일지, 이름 글자로 보일지' }, siteDisp(site) === 'icon' ? '아이콘' : '글자');
     dsp.onclick = () => { site.disp = siteDisp(site) === 'icon' ? 'text' : 'icon'; save(); render(); };
+    if (!site.kind && !ALWAYS_SITES.includes(site.id)) row.append(siteLangTag(site));
     row.append(dsp);
     if (!SPECIAL.includes(site.id)) {
       const del = el('button', { type: 'button', className: 'icon del', title: '사이트 삭제 (키워드에서도 빠짐, ⌘Z로 되돌리기)' }, '✕');
@@ -3622,6 +3637,10 @@ function renderSites() {
       it.append(url);
     }
     list.append(it);
+    if (sgLangOpen === site.id) {
+      const pk = sgLangPicker(site), icon = row.querySelector('.slang');
+      if (icon) { list.parentNode.append(pk); requestAnimationFrame(() => placePop(pk, icon)); }
+    }
   });
   // '+ 분류': 사이트 분류 만들기 (키워드 분류와는 별개)
   const addSg = el('button', { type: 'button', className: 'addkw sgadd' }, '+ 분류');
@@ -3689,7 +3708,7 @@ function renderSites() {
     }
     const id = 's_' + uid();
     const sec = state.siteGroups.find(x => x.id === siteDraft.sg);
-    state.sites.push({ id, name, url: tpl.url, ...(tpl.enc ? { enc: tpl.enc } : {}), ...(sec ? { sg: sec.id } : {}) });
+    state.sites.push({ id, name, url: tpl.url, ...(tpl.enc ? { enc: tpl.enc } : {}), ...(sec ? { sg: sec.id } : {}), ...(isJpUrl(tpl.url) && !((sec && sec.langs) || []).length ? { langs: ['ja'] } : {}) });
     Object.assign(siteDraft, { name: '', url: '', word: '', sg: siteDraft.sg, open: false });
     state.opts.sitesOpen = true;
     save(); render();
@@ -3938,13 +3957,15 @@ function langsOfText(t) {
 //   Google: 항상 / 한글(언어 없음): 언어 태그 없는 사이트(국내) / 영어: 전부 / 일본어 등: 그 언어 태그 사이트
 // 직접 켜고 끈 것만 예외(ex: on·off)로 저장하고, 목록(sites, subSites)은 저장할 때마다 규칙 + 예외로 다시 계산
 const ALWAYS_SITES = ['google'];
+// 사이트의 언어: 사이트에 직접 단 태그가 먼저, 없으면 사이트 분류의 태그
+const siteLangs = x => (x.langs || []).length ? x.langs : (siteGroupOf(x) || {}).langs || [];
 function ruleSites(g, text) {
   const langs = langsOfText(text);
   const linked = new Set(classSiteIds(g));
   return sortSites(state.sites.filter(x => {
     if (x.sg && !linked.has(x.id)) return false;
     if (ALWAYS_SITES.includes(x.id)) return true;
-    const sl = (siteGroupOf(x) || {}).langs || [];
+    const sl = siteLangs(x);
     if (!langs.length) return !sl.length;          // 한글: 국내 사이트
     if (langs.includes('en')) return true;         // 영어: 모든 사이트
     return sl.some(c => langs.includes(c));        // 일본어 등: 그 언어 사이트
