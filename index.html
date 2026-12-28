@@ -1040,7 +1040,7 @@ function normKw(k) {
   let sites = (Array.isArray(k.sites) ? k.sites : (k.book ? BOOK_SITES : DEFAULT_SITES)).filter(x => valid.has(x));
   const jcats = Array.isArray(k.jcats) ? k.jcats.map(String) : [];
   const subs = Array.isArray(k.subs) ? k.subs.map(String).filter(Boolean) : [];   // 서브 키워드 (같은 조건으로 따로 검색)
-  const rel = Array.isArray(k.rel) ? [...new Set(k.rel.map(String).filter(Boolean))] : [];   // 유사어 (사이트·조건은 상위 키워드를 따름)
+  const rel = Array.isArray(k.rel) ? [...new Set(k.rel.map(String).filter(Boolean))] : [];   // 유사어 (사이트는 relSites(), 카테고리·가격은 상위 키워드를 따름)
   // 서브 키워드별 사이트 (없으면 상위 키워드의 사이트를 따름)
   const subSites = {};
   if (k.subSites && typeof k.subSites === 'object') subs.forEach(t => { if (Array.isArray(k.subSites[t])) subSites[t] = k.subSites[t].map(String).filter(x => valid.has(x)); });
@@ -2084,10 +2084,10 @@ ${[...new Set(ks.flatMap(textsOf))].map(t => '- ' + t).join('\n')}`;
       const row = data && typeof data === 'object' ? data[src] : null;
       langs.forEach(([code, lname]) => {
         const v = row && typeof row === 'object' ? String(row[code] || '').trim() : '';
-        if (!v || v.length > 80 || v === k.q || v === src || k.subs.includes(v)) return;
-        const same = p.terms.find(x => x[0] === v && x[2] !== 'rel');
-        if (same) { if (!same[1].split('·').includes(lname)) same[1] += '·' + lname; if (!same[3].includes(src)) same[3].push(src); return; }   // 언어가 달라도 같은 검색어면 칩 하나 (예: 영어·일본어)
-        p.terms.push([v, lname, 'sub', [src]]); n++;
+        if (!v || v.length > 80 || v === k.q || v === src || k.subs.includes(v) || (k.rel || []).includes(v)) return;
+        const same = p.terms.find(x => x[0] === v);
+        if (same) { if (same[1] !== '유사어' && !same[1].split('·').includes(lname)) same[1] += '·' + lname; if (!same[3].includes(src)) same[3].push(src); return; }   // 언어가 달라도 같은 검색어면 칩 하나 (예: 영어·일본어)
+        p.terms.push([v, lname, src === k.q ? 'rel' : 'sub', [src]]);   // 키워드를 번역한 말 = 유사어, 서브 키워드를 번역한 말 = 서브 n++;
       });
       // 유사어 후보 (프롬프트의 "sim")
       const sims = row && typeof row === 'object' && Array.isArray(row.sim) ? row.sim : [];
@@ -2104,7 +2104,7 @@ ${[...new Set(ks.flatMap(textsOf))].map(t => '- ' + t).join('\n')}`;
   paintSug(ks);
   if (!n && seen) toast(data ? '추천 키워드 없음' : '추천 키워드를 읽지 못했습니다', rowOf(ks[0]));
 }
-// 고른 추천어만 등록: 언어 추천 → 서브 키워드, 유사어 → 유사어
+// 고른 추천어만 등록: 키워드의 번역·유사어 → 유사어, 서브 키워드의 번역 → 서브 키워드
 function applySug(ks) {
   remapSug(); ks = [...new Set(ks.map(k => liveKw(k)).filter(Boolean))];
   let n = 0, r = 0;
@@ -2139,8 +2139,8 @@ function sugPanel(ks) {
     if (multi || p.where === 'composer') line.append(el('span', { className: 'sugkw' }, k.q));
     if (p.loading) line.append(el('span', { className: 'sugnote' }, '추천 키워드 찾는 중…'));
     const chip = ([v, lname, kind]) => {
-      const c = el('button', { type: 'button', className: 'cchip' + (p.picked.has(v) ? ' on' : ''), title: kind === 'rel' ? '유사어로 등록' : lname + ' · 서브 키워드로 등록' }, v);
-      if (kind !== 'rel') c.append(el('span', { className: 'lg' }, lname));
+      const c = el('button', { type: 'button', className: 'cchip' + (p.picked.has(v) ? ' on' : ''), title: (lname === '유사어' ? '' : lname + ' · ') + (kind === 'rel' ? '유사어로 등록' : '서브 키워드로 등록') }, v);
+      if (lname !== '유사어') c.append(el('span', { className: 'lg' }, lname));
       c.onclick = e => { e.stopPropagation(); p.picked.has(v) ? p.picked.delete(v) : p.picked.add(v); c.classList.toggle('on', p.picked.has(v)); sync(); };
       return c;
     };
@@ -2592,7 +2592,7 @@ function renderKeyword(arr, item) {
       imgPanel.hidden = !open; openImgsFor = open ? item : null;
       if (open) placePop(imgPanel, more);
     };
-    // 유사어: 이름 아래 작은 칩. 누르면 상위 키워드에 켜진 사이트를 그 단어로 모두 엶 (사이트·카테고리·가격은 상위를 따름)
+    // 유사어: 이름 아래 작은 칩. 누르면 그 단어의 언어에 맞는 사이트 링크를 보여 줌 (relSites. 카테고리·가격은 상위를 따름)
     const termUrls = (term, ids) => {
       const it = Object.assign({}, item, { q: term }), out = [];
       sortSites(ids.filter(id => vis.has(id))).forEach(id => {
@@ -2607,7 +2607,7 @@ function renderKeyword(arr, item) {
     relRow.append(el('span', { className: 'rellbl' }, '유사어'));
     (item.rel || []).forEach(t => {
       const c = el('span', { className: 'relchip' });
-      const go = el('button', { type: 'button', className: 'relgo', title: `'${t}'(으)로 이 키워드의 사이트 열기` }, t);
+      const go = el('button', { type: 'button', className: 'relgo', title: `'${t}'(으)로 검색할 사이트 보기` }, t);
       const pop = el('div', { className: 'catpanel pop linkpop relpop', hidden: true });
       const lb = el('span', { className: 'sites' });
       pop.append(lb); relPops.push(pop);
@@ -2615,7 +2615,7 @@ function renderKeyword(arr, item) {
         e.stopPropagation();
         const open = pop.hidden;
         document.querySelectorAll('.catpanel').forEach(p => p.hidden = true);
-        if (open) { fillLinks(lb, t, item.sites, true); pop.hidden = false; placeUnder(pop, go); }   // 상위 키워드와 같은 사이트·조건
+        if (open) { fillLinks(lb, t, relSites(groupOf(arr), item, t), true); pop.hidden = false; placeUnder(pop, go); }   // 사이트는 유사어의 언어대로
       };
       const x = el('button', { type: 'button', className: 'reldel', title: '유사어 삭제', 'aria-label': '삭제' }, '✕');
       x.onclick = () => { item.rel = item.rel.filter(v => v !== t); if (!item.rel.length) delete item.rel; save(); draw(); };
@@ -4042,6 +4042,19 @@ function ruleSites(g, text) {
     if (langs.includes('en')) return true;         // 영어: 모든 사이트
     return sl.some(c => langs.includes(c));        // 일본어 등: 그 언어 사이트
   }).map(x => x.id));
+}
+// 유사어의 사이트: 상위 키워드와 같은 언어면 상위와 같은 사이트, 다른 언어(번역)면 그 언어의 사이트
+//   한글 → 국내, 일본어 → 일본, 영어 → 영어 태그 사이트(연결된 것이 없으면 영어 규칙대로 전부). 상위에서 끈 사이트는 유사어에서도 뺌
+function relSites(g, item, term) {
+  const langs = langsOfText(term);
+  if (langs.join() === langsOfText(item.q).join()) return item.sites;
+  let ids = ruleSites(g, term);
+  if (langs.includes('en')) {
+    const en = ids.filter(id => siteLangs(siteById(id)).includes('en'));
+    if (en.length) ids = ids.filter(id => ALWAYS_SITES.includes(id) || en.includes(id));
+  }
+  const off = (item.ex && item.ex.off) || [];
+  return ids.filter(id => !off.includes(id));
 }
 const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
 const applyEx = (rule, x) => sortSites(existing([...new Set([...rule, ...x.on])]).filter(id => !x.off.includes(id)));
