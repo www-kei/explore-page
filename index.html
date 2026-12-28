@@ -614,13 +614,13 @@
   .kwwatch.on svg path:first-child { fill:currentColor; }
   @media (hover:none) { .kwwatch { opacity:1; } }
   .kwwatch.ph { visibility:hidden; }
-  html.explore { --indent:60px; }   /* 종 칸(24px + 간격 6px)만큼 서브·관련 검색어 들여쓰기도 늘림 */
+  html.explore { --indent:60px; }   /* 종 칸(24px + 간격 6px)만큼 서브·유사어 들여쓰기도 늘림 */
   .addrow { display:flex; align-items:center; gap:8px; padding-left:var(--indent); }
   li.kwrow > .addrow { grid-column:1 / -1; min-width:0; }
   .addrow .addkind { flex:none; font-size:12px; font-weight:600; color:var(--n600); white-space:nowrap; }
   .addrow input { flex:0 1 280px; width:280px; min-width:0; height:30px; padding:0 10px; font-size:13px; border-radius:8px; background:var(--n0); border-color:var(--n350); }
   .addrow .abtn2 { flex:none; white-space:nowrap; height:30px; padding:0 12px; border-radius:8px; font-size:13px; font-weight:500; }   /* 입력칸과 같은 높이 */
-  /* 관련 검색어 칩 (높이 24px) */
+  /* 유사어 칩 (높이 24px) */
   .relrow { display:flex; flex-wrap:wrap; gap:6px; padding-left:var(--indent); }
   li.kwrow > .relrow { grid-column:1 / -1; }
   .relrow { align-items:center; }
@@ -1040,7 +1040,7 @@ function normKw(k) {
   let sites = (Array.isArray(k.sites) ? k.sites : (k.book ? BOOK_SITES : DEFAULT_SITES)).filter(x => valid.has(x));
   const jcats = Array.isArray(k.jcats) ? k.jcats.map(String) : [];
   const subs = Array.isArray(k.subs) ? k.subs.map(String).filter(Boolean) : [];   // 서브 키워드 (같은 조건으로 따로 검색)
-  const rel = Array.isArray(k.rel) ? [...new Set(k.rel.map(String).filter(Boolean))] : [];   // 관련 검색어 (사이트·조건은 상위 키워드를 따름)
+  const rel = Array.isArray(k.rel) ? [...new Set(k.rel.map(String).filter(Boolean))] : [];   // 유사어 (사이트·조건은 상위 키워드를 따름)
   // 서브 키워드별 사이트 (없으면 상위 키워드의 사이트를 따름)
   const subSites = {};
   if (k.subSites && typeof k.subSites === 'object') subs.forEach(t => { if (Array.isArray(k.subSites[t])) subSites[t] = k.subSites[t].map(String).filter(x => valid.has(x)); });
@@ -2003,7 +2003,7 @@ function duplicateSubs(item, terms) {
 }
 // ── 추천 키워드: 다른 언어 표기를 Claude에게 물어 서브 키워드로 추가 ──
 let sampleNs = null, suggestQ = [], suggestT = null;
-// 받은 추천어는 바로 넣지 않고 보여 주기만: keyword → { where: 'composer'(등록 칸 아래) | 'row'(키워드 줄 아래), loading, terms:[[어, 언어]], picked:Set }
+// 받은 추천어는 바로 넣지 않고 보여 주기만: keyword → { where: 'composer'(등록 칸 아래) | 'row'(키워드 줄 아래), loading, wait: 기다리는 요청 수, srcs: 물어본 말(키워드·서브), terms:[[어, 언어, 종류, 나온 말들]], picked:Set }
 const sugPending = new Map();
 const canSuggest = () => !!sampleNs && (state.opts.langs.length > 0 || state.opts.similar !== false);
 function queueSuggest(ks, where = 'composer') {
@@ -2043,7 +2043,15 @@ async function suggestFor(ks, where = 'row', manual = false, texts = null) {
   const langs = SUGGEST_LANGS.filter(l => state.opts.langs.includes(l[0]));
   const sim = state.opts.similar !== false;
   if (!ks.length || !sampleNs || (!langs.length && !sim)) return;
-  ks.forEach(k => { const g = state.groups.find(x => x.keywords.includes(k)); sugPending.set(k, { where, gid: g ? g.id : '', loading: true, terms: [], picked: new Set() }); });
+  const mine = new Set();   // 이 요청의 추천 칸 (그사이 닫히고 새로 열린 칸에는 넣지 않음)
+  ks.forEach(k => {
+    const g = state.groups.find(x => x.keywords.includes(k)), old = sugPending.get(k);
+    if (old && old.loading) { old.where = where; old.wait++; old.srcs = [...new Set([...old.srcs, ...textsOf(k)])]; mine.add(old); return; }   // 아직 찾는 중이면 같은 칸에 모음
+    const p = { where, gid: g ? g.id : '', loading: true, wait: 1, srcs: [...textsOf(k)], terms: [], picked: new Set() };
+    sugPending.set(k, p); mine.add(p);
+  });
+  // 응답(또는 실패) 하나가 끝남: 더 기다릴 것도 보여 줄 것도 없으면 칸을 닫음
+  const finish = (k, p) => { p.loading = --p.wait > 0; if (!p.loading && !p.terms.length) sugPending.delete(k); };
   paintSug(ks);
   const langPart = langs.length ? `Part A (lang codes): for each keyword, give the search term a local buyer would type for the SAME item, in each of these languages: ${langs.map(l => l[2] + ' (' + l[0] + ')').join(', ')}.` : '';
   const simPart = sim ? `Part B ("sim"): for each keyword, up to 5 other search terms in the SAME language as the keyword that second-hand sellers actually use for the same item: other spellings (e.g. 에어브러쉬 / 에어브러시), synonyms (e.g. 스프레이 부스 → 도장 부스), abbreviations or official names, slightly broader or narrower names. Exclude the keyword itself, spacing-only variants and translations into other languages.` : '';
@@ -2058,40 +2066,45 @@ ${[...new Set(ks.flatMap(textsOf))].map(t => '- ' + t).join('\n')}`;
   let res, data = null;
   try { res = await sampleNs(prompt, { modelTier: 'quick' }); }
   catch (e) {
-    ks.forEach(k => sugPending.delete(k)); paintSug(ks);
-    toast(e && e.code === 'rate_limited' ? '잠시 후 다시 시도해 주세요 (요청이 많음)' : '추천 키워드를 받지 못했습니다', rowOf(ks[0]));
+    remapSug();
+    const open = [...sugPending.entries()].filter(([, p]) => mine.has(p));
+    open.forEach(([k, p]) => finish(k, p)); paintSug(ks);
+    if (open.length) toast(e && e.code === 'rate_limited' ? '잠시 후 다시 시도해 주세요 (요청이 많음)' : '추천 키워드를 받지 못했습니다', rowOf(ks[0]));
     return;
   }
   try { const t = String(res.text || ''); data = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); } catch (e) {}
-  let n = 0;
+  let n = 0, seen = 0;
   remapSug();
   ks = ks.map(k0 => { const k = liveKw(k0, sugPending.get(k0)); if (k && texts && texts.has(k0)) texts.set(k, texts.get(k0)); return k; }).filter(Boolean);
   ks.forEach(k => {
-    const p = sugPending.get(k); if (!p) return;   // 그사이 닫힘
+    const p = sugPending.get(k); if (!p || !mine.has(p)) return;   // 그사이 닫힘
+    seen++;
     textsOf(k).forEach(src => {
+      if (!p.srcs.includes(src)) return;   // 그사이 지운 서브 키워드
       const row = data && typeof data === 'object' ? data[src] : null;
       langs.forEach(([code, lname]) => {
         const v = row && typeof row === 'object' ? String(row[code] || '').trim() : '';
         if (!v || v.length > 80 || v === k.q || v === src || k.subs.includes(v)) return;
         const same = p.terms.find(x => x[0] === v && x[2] !== 'rel');
-        if (same) { if (!same[1].split('·').includes(lname)) same[1] += '·' + lname; return; }   // 언어가 달라도 같은 검색어면 칩 하나 (예: 영어·일본어)
-        p.terms.push([v, lname, 'sub']); n++;
+        if (same) { if (!same[1].split('·').includes(lname)) same[1] += '·' + lname; if (!same[3].includes(src)) same[3].push(src); return; }   // 언어가 달라도 같은 검색어면 칩 하나 (예: 영어·일본어)
+        p.terms.push([v, lname, 'sub', [src]]); n++;
       });
-      // 관련 검색어 후보 (프롬프트의 "sim")
+      // 유사어 후보 (프롬프트의 "sim")
       const sims = row && typeof row === 'object' && Array.isArray(row.sim) ? row.sim : [];
       const norm = x => String(x).replace(/\s+/g, '').toLowerCase();
       sims.map(x => String(x || '').trim()).forEach(v => {
-        if (!v || v.length > 80 || norm(v) === norm(k.q) || norm(v) === norm(src) || (k.rel || []).includes(v) || p.terms.some(x => x[0] === v)) return;
-        p.terms.push([v, '관련 검색어', 'rel']); n++;
+        if (!v || v.length > 80 || norm(v) === norm(k.q) || norm(v) === norm(src) || (k.rel || []).includes(v)) return;
+        const same = p.terms.find(x => x[0] === v);
+        if (same) { if (!same[3].includes(src)) same[3].push(src); return; }
+        p.terms.push([v, '유사어', 'rel', [src]]); n++;
       });
     });
-    p.loading = false;
-    if (!p.terms.length) sugPending.delete(k);
+    finish(k, p);
   });
   paintSug(ks);
-  if (!n) toast(data ? '추천 키워드 없음' : '추천 키워드를 읽지 못했습니다', rowOf(ks[0]));
+  if (!n && seen) toast(data ? '추천 키워드 없음' : '추천 키워드를 읽지 못했습니다', rowOf(ks[0]));
 }
-// 고른 추천어만 등록: 언어 추천 → 서브 키워드, 관련 검색어 → 관련 검색어
+// 고른 추천어만 등록: 언어 추천 → 서브 키워드, 유사어 → 유사어
 function applySug(ks) {
   remapSug(); ks = [...new Set(ks.map(k => liveKw(k)).filter(Boolean))];
   let n = 0, r = 0;
@@ -2107,6 +2120,14 @@ function applySug(ks) {
   if (n || r) { save(); render(); } else paintSug(ks);
   return { n, r };
 }
+// 지운 서브 키워드에서 나온 추천은 뺌. 남는 것이 없으면 추천 칸을 닫음
+function dropSugOf(item, subs) {
+  const p = sugPending.get(item); if (!p || !p.srcs.some(s => subs.includes(s))) return;
+  p.srcs = p.srcs.filter(s => !subs.includes(s));
+  p.terms = p.terms.filter(t => (t[3] = t[3].filter(s => !subs.includes(s))).length);
+  p.picked = new Set([...p.picked].filter(v => p.terms.some(t => t[0] === v)));
+  if (!p.srcs.length || (!p.loading && !p.terms.length)) sugPending.delete(item);
+}
 function closeSug(ks) { remapSug(); ks = ks.map(k => liveKw(k)).filter(Boolean); ks.forEach(k => sugPending.delete(k)); paintSug(ks); }
 // 추천 키워드 칸: 키워드마다 한 줄 (이름 + 추천어 칩, 누르면 선택) + 선택 등록·닫기
 function sugPanel(ks) {
@@ -2118,15 +2139,15 @@ function sugPanel(ks) {
     if (multi || p.where === 'composer') line.append(el('span', { className: 'sugkw' }, k.q));
     if (p.loading) line.append(el('span', { className: 'sugnote' }, '추천 키워드 찾는 중…'));
     const chip = ([v, lname, kind]) => {
-      const c = el('button', { type: 'button', className: 'cchip' + (p.picked.has(v) ? ' on' : ''), title: kind === 'rel' ? '관련 검색어로 등록' : lname + ' · 서브 키워드로 등록' }, v);
+      const c = el('button', { type: 'button', className: 'cchip' + (p.picked.has(v) ? ' on' : ''), title: kind === 'rel' ? '유사어로 등록' : lname + ' · 서브 키워드로 등록' }, v);
       if (kind !== 'rel') c.append(el('span', { className: 'lg' }, lname));
       c.onclick = e => { e.stopPropagation(); p.picked.has(v) ? p.picked.delete(v) : p.picked.add(v); c.classList.toggle('on', p.picked.has(v)); sync(); };
       return c;
     };
     const rels = p.terms.filter(t => t[2] === 'rel');
-    if (rels.length) {   // '관련 검색어' 줄
+    if (rels.length) {   // '유사어' 줄
       const rl = el('div', { className: 'sugline' });
-      rl.append(el('span', { className: 'suglbl' }, '관련 검색어'), ...rels.map(chip));
+      rl.append(el('span', { className: 'suglbl' }, '유사어'), ...rels.map(chip));
       if (multi || p.where === 'composer') { line.append(rl); } else box.append(rl);
     }
     p.terms.filter(t => t[2] !== 'rel').forEach(t => line.append(chip(t)));
@@ -2138,7 +2159,7 @@ function sugPanel(ks) {
   const ps = ks.map(k => sugPending.get(k));
   const hint = el('span', { className: 'sugnote' }, '등록할 추천 키워드를 눌러 고르세요');
   const sync = () => { const c = ps.reduce((a, p) => a + p.picked.size, 0); ok.disabled = !c; ok.textContent = c ? `선택 등록 (${c})` : '선택 등록'; hint.hidden = !!c; };
-  ok.onclick = e => { e.stopPropagation(); const a = rowOf(ks[0]); const { n, r } = applySug(ks); const m = [n ? `서브 키워드 ${n}개` : '', r ? `관련 검색어 ${r}개` : ''].filter(Boolean).join(' · '); if (m) toast(m + ' 등록함', rowOf(ks[0]) || a); };
+  ok.onclick = e => { e.stopPropagation(); const a = rowOf(ks[0]); const { n, r } = applySug(ks); const m = [n ? `서브 키워드 ${n}개` : '', r ? `유사어 ${r}개` : ''].filter(Boolean).join(' · '); if (m) toast(m + ' 등록함', rowOf(ks[0]) || a); };
   cancel.onclick = e => { e.stopPropagation(); closeSug(ks); };
   const any = ks.some(k => sugPending.get(k).terms.length);
   if (any) act.append(ok);
@@ -2178,7 +2199,7 @@ function renderSuggest() {
     lab.append(cb, txt);
     row.append(lab);
   });
-  // '관련 검색어' 체크는 언어 설정에서 뺌 (2026-12-19 사용자 지시). 추천 때 관련 검색어 찾기는 state.opts.similar(저장값, 기본 켬)를 그대로 따름
+  // '유사어' 체크는 언어 설정에서 뺌 (2026-12-19 사용자 지시). 추천 때 유사어 찾기는 state.opts.similar(저장값, 기본 켬)를 그대로 따름
   box.append(row);
 }
 
@@ -2227,7 +2248,7 @@ document.addEventListener('keydown', e => {
   if (hoverSub && hoverSub.isConnected) return pasteSites([{ item: hoverSub._item, term: hoverSub._term }]);
   if (hoverRow && hoverRow.isConnected) return pasteSites([{ item: hoverRow._item }]);
 });
-function deleteSubs(item, terms) { terms.forEach(t => takeSub(item, t)); clearSubSel(); save(); render(); }
+function deleteSubs(item, terms) { terms.forEach(t => takeSub(item, t)); dropSugOf(item, terms); clearSubSel(); save(); render(); }
 function subsToKeywords(item, terms, arr, at) {
   const made = terms.map(t => takeSub(item, t)).filter(Boolean);
   made.forEach(k => addBookSites(k, groupOf(arr)));
@@ -2490,6 +2511,7 @@ function renderKeyword(arr, item) {
       inp.onchange = () => {
         const v = inp.value.trim(), old = item.subs[i];
         if (!v) item.subs.splice(i, 1); else item.subs[i] = v;
+        if (v !== old) dropSugOf(item, [old]);
         if (item.subSites && item.subSites[old]) { if (v) item.subSites[v] = item.subSites[old]; delete item.subSites[old]; }
         if (item.subEx && old in item.subEx) { if (v) item.subEx[v] = item.subEx[old]; delete item.subEx[old]; }
         const im = imgsOf(item, old).slice(); setImgs(item, old, []); if (v && im.length) setImgs(item, v, im);
@@ -2499,7 +2521,7 @@ function renderKeyword(arr, item) {
       const box = el('span', { className: 'sites' });
       subBoxes.push([box, i]);
       const x = el('button', { type: 'button', className: 'icon subdel', title: '서브 키워드 삭제' }, '✕');
-      x.onclick = () => { takeSub(item, item.subs[i]); save(); draw(); };
+      x.onclick = () => { const t = item.subs[i]; takeSub(item, t); dropSugOf(item, [t]); save(); draw(); };
       // 꺼내기: 서브를 독립 키워드로 (같은 분류, 상위 키워드의 사이트·카테고리·가격을 그대로 가져감)
       const out = el('button', { type: 'button', className: 'subout', title: '독립 키워드로 꺼내기' }, '꺼내기');
       out.onclick = () => subsToKeywords(item, [term], arr, arr.indexOf(item) + 1);   // 상위 키워드 바로 아래로
@@ -2547,8 +2569,8 @@ function renderKeyword(arr, item) {
     });
     buildSites();
     // 이미지: '+ 이미지' → 사진 선택(여러 개) / 붙여넣기 칸. 행에 파일을 끌어 놓아도 추가
-    // 키워드 이름 옆 '+' 하나 → 메뉴 (서브 키워드 · 관련 검색어 · 사진 · 카테고리/가격). 줄이 넓어지지 않게 (네이버·토스처럼)
-    const more = el('button', { type: 'button', className: 'kwadd', title: GH_MODE ? '추가: 서브 키워드 · 관련 검색어 · 카테고리/가격' : '추가: 서브 키워드 · 관련 검색어 · 사진 · 카테고리/가격', 'aria-label': '추가', innerHTML: PLUS_ICON });
+    // 키워드 이름 옆 '+' 하나 → 메뉴 (유사어 · 서브 키워드 · 사진 · 카테고리/가격). 줄이 넓어지지 않게 (네이버·토스처럼)
+    const more = el('button', { type: 'button', className: 'kwadd', title: GH_MODE ? '추가: 유사어 · 서브 키워드 · 카테고리/가격' : '추가: 유사어 · 서브 키워드 · 사진 · 카테고리/가격', 'aria-label': '추가', innerHTML: PLUS_ICON });
     const imgPanel = el('div', { className: 'catpanel pop imgpanel', hidden: openImgsFor !== item });
     const file = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true });
     const pick = el('button', { type: 'button', className: 'cchip' }, '사진 선택');
@@ -2570,7 +2592,7 @@ function renderKeyword(arr, item) {
       imgPanel.hidden = !open; openImgsFor = open ? item : null;
       if (open) placePop(imgPanel, more);
     };
-    // 관련 검색어: 이름 아래 작은 칩. 누르면 상위 키워드에 켜진 사이트를 그 단어로 모두 엶 (사이트·카테고리·가격은 상위를 따름)
+    // 유사어: 이름 아래 작은 칩. 누르면 상위 키워드에 켜진 사이트를 그 단어로 모두 엶 (사이트·카테고리·가격은 상위를 따름)
     const termUrls = (term, ids) => {
       const it = Object.assign({}, item, { q: term }), out = [];
       sortSites(ids.filter(id => vis.has(id))).forEach(id => {
@@ -2582,7 +2604,7 @@ function renderKeyword(arr, item) {
     };
     const relRow = el('div', { className: 'relrow' });
     const relPops = [];
-    relRow.append(el('span', { className: 'rellbl' }, '관련 검색어'));
+    relRow.append(el('span', { className: 'rellbl' }, '유사어'));
     (item.rel || []).forEach(t => {
       const c = el('span', { className: 'relchip' });
       const go = el('button', { type: 'button', className: 'relgo', title: `'${t}'(으)로 이 키워드의 사이트 열기` }, t);
@@ -2595,7 +2617,7 @@ function renderKeyword(arr, item) {
         document.querySelectorAll('.catpanel').forEach(p => p.hidden = true);
         if (open) { fillLinks(lb, t, item.sites, true); pop.hidden = false; placeUnder(pop, go); }   // 상위 키워드와 같은 사이트·조건
       };
-      const x = el('button', { type: 'button', className: 'reldel', title: '관련 검색어 삭제', 'aria-label': '삭제' }, '✕');
+      const x = el('button', { type: 'button', className: 'reldel', title: '유사어 삭제', 'aria-label': '삭제' }, '✕');
       x.onclick = () => { item.rel = item.rel.filter(v => v !== t); if (!item.rel.length) delete item.rel; save(); draw(); };
       c.append(go, x); relRow.append(c);
     });
@@ -2619,7 +2641,7 @@ function renderKeyword(arr, item) {
     const startInput = kind => { openInputFor = { item, kind }; draw(); };
     li._addSub = () => startInput('sub');
     li._addRel = () => startInput('rel');
-    const relAdd = el('button', { type: 'button', className: 'reladd', title: '관련 검색어 추가' }, '+ 추가');
+    const relAdd = el('button', { type: 'button', className: 'reladd', title: '유사어 추가' }, '+ 추가');
     relAdd.onclick = () => startInput('rel');
     relRow.append(relAdd);
     li._addImg = () => openImg();
@@ -2628,8 +2650,8 @@ function renderKeyword(arr, item) {
       e.stopPropagation(); closeCtx();
       const menu = el('div', { className: 'ctxmenu' });
       const add = (label, fn) => { const b = el('button', { type: 'button' }, label); b.onclick = () => { closeCtx(); fn(); }; menu.append(b); };
+      add('유사어', li._addRel);
       add('서브 키워드', li._addSub);
-      add('관련 검색어', li._addRel);
       if (!GH_MODE) add('사진', li._addImg);
       if (hasDaangn || hasJoongna) add(condOpen && !hasCond ? '카테고리·가격 접기' : '카테고리·가격', li._cond);
       document.body.append(menu); ctxEl = menu;
@@ -2637,16 +2659,16 @@ function renderKeyword(arr, item) {
       menu.style.left = Math.max(8, Math.min(r.left, innerWidth - m.width - 8)) + 'px';
       menu.style.top = Math.max(8, Math.min(r.bottom + 4, innerHeight - m.height - 8)) + 'px';
     };
-    // 입력 줄 (키워드 아래 한 줄): 서브 키워드 / 관련 검색어, 쉼표로 여러 개
+    // 입력 줄 (키워드 아래 한 줄): 서브 키워드 / 유사어, 쉼표로 여러 개
     let addRow = null;
     if (openInputFor && openInputFor.item === item) {
       const kind = openInputFor.kind;
       addRow = el('div', { className: 'addrow' });
-      const inp = el('input', { placeholder: kind === 'rel' ? '관련 검색어 (쉼표로 여러 개)' : '서브 키워드 (쉼표로 여러 개)', enterKeyHint: 'done' });
+      const inp = el('input', { placeholder: kind === 'rel' ? '유사어 (쉼표로 여러 개)' : '서브 키워드 (쉼표로 여러 개)', enterKeyHint: 'done' });
       let done = false;
       const finish = ok => {
         if (done) return; done = true; openInputFor = null;
-        const have = new Set([item.q, ...(kind === 'rel' ? (item.rel || []) : [...item.subs, ...(item.rel || [])])]);   // 관련 검색어는 서브 키워드와 겹쳐도 됨
+        const have = new Set([item.q, ...(kind === 'rel' ? (item.rel || []) : [...item.subs, ...(item.rel || [])])]);   // 유사어는 서브 키워드와 겹쳐도 됨
         const vals = [...new Set(inp.value.split(',').map(v => v.trim()).filter(v => v && !have.has(v)))];
         if (ok && vals.length) {
           if (kind === 'rel') item.rel = [...(item.rel || []), ...vals];
@@ -2672,7 +2694,7 @@ function renderKeyword(arr, item) {
       ok.onmousedown = no.onmousedown = e => e.preventDefault();   // 버튼을 눌러도 입력칸 포커스 유지
       ok.onclick = () => finish(true);
       no.onclick = () => finish(false);
-      addRow.append(el('span', { className: 'addkind' }, kind === 'rel' ? '관련 검색어' : '서브 키워드'), inp, ok, no);
+      addRow.append(el('span', { className: 'addkind' }, kind === 'rel' ? '유사어' : '서브 키워드'), inp, ok, no);
       requestAnimationFrame(() => inp.focus());
     }
 
@@ -3076,7 +3098,7 @@ function openCtx(li, x, y) {
   }
   add('이름 수정', () => li._edit());
   add('서브 키워드 추가', () => li._addSub());
-  add('관련 검색어 추가', () => li._addRel());
+  add('유사어 추가', () => li._addRel());
   if (canSuggest()) add('추천 키워드 찾기', () => suggestFor([item], 'row', true));
   if (!GH_MODE) add('사진 추가', () => li._addImg());
   if (item.sites.includes('daangn') || item.sites.includes('joongna')) add('카테고리·가격', () => li._cond());
