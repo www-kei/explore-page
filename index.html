@@ -2084,10 +2084,10 @@ ${[...new Set(ks.flatMap(textsOf))].map(t => '- ' + t).join('\n')}`;
       const row = data && typeof data === 'object' ? data[src] : null;
       langs.forEach(([code, lname]) => {
         const v = row && typeof row === 'object' ? String(row[code] || '').trim() : '';
-        if (!v || v.length > 80 || v === k.q || v === src || k.subs.includes(v) || (k.rel || []).includes(v)) return;
+        if (!v || v.length > 80 || v === k.q || v === src || k.subs.includes(v)) return;
         const same = p.terms.find(x => x[0] === v);
         if (same) { if (same[1] !== '유사어' && !same[1].split('·').includes(lname)) same[1] += '·' + lname; if (!same[3].includes(src)) same[3].push(src); return; }   // 언어가 달라도 같은 검색어면 칩 하나 (예: 영어·일본어)
-        p.terms.push([v, lname, src === k.q ? 'rel' : 'sub', [src]]);   // 키워드를 번역한 말 = 유사어, 서브 키워드를 번역한 말 = 서브 n++;
+        p.terms.push([v, lname, 'sub', [src]]);   // 번역한 말 = 서브 키워드 (유사어는 같은 언어의 다른 표기만) n++;
       });
       // 유사어 후보 (프롬프트의 "sim")
       const sims = row && typeof row === 'object' && Array.isArray(row.sim) ? row.sim : [];
@@ -2104,7 +2104,7 @@ ${[...new Set(ks.flatMap(textsOf))].map(t => '- ' + t).join('\n')}`;
   paintSug(ks);
   if (!n && seen) toast(data ? '추천 키워드 없음' : '추천 키워드를 읽지 못했습니다', rowOf(ks[0]));
 }
-// 고른 추천어만 등록: 키워드의 번역·유사어 → 유사어, 서브 키워드의 번역 → 서브 키워드
+// 고른 추천어만 등록: 번역 → 서브 키워드, 같은 언어의 유사어 → 유사어
 function applySug(ks) {
   remapSug(); ks = [...new Set(ks.map(k => liveKw(k)).filter(Boolean))];
   let n = 0, r = 0;
