@@ -1284,7 +1284,13 @@ const GH = {
     GH.etag[path] = r.headers.get('ETag') || ''; GH.sha[path] = j.sha;
     return { text };
   },
-  async put(path, text, message) {
+  // 올리기는 한 번에 하나씩 (같은 저장소에 동시에 올리면 409가 나서 키워드 저장이 충돌로 잘못 처리됨)
+  put(path, text, message) {
+    const p = (GH.last || Promise.resolve()).then(() => GH.put1(path, text, message));
+    GH.last = p.catch(() => {});
+    return p;
+  },
+  async put1(path, text, message) {
     const r = await GH.req(path, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message, content: b64enc(text), ...(GH.sha[path] ? { sha: GH.sha[path] } : {}) }) });
     if (r.status === 409 || r.status === 422) throw { status: 409 };
     if (!r.ok) throw { status: r.status };
@@ -1352,18 +1358,44 @@ async function ghPoll(force) {
     if (!store.ready) ghNote('GitHub에 연결하지 못했습니다. 연결되면 자동으로 불러옵니다.');
   }
 }
-// 새 글 목록 (Mac이 올린 alerts.json). 읽음 표시는 이 기기에만 저장. 확인 실행은 Mac에서만
+// 새 글 목록 (Mac이 올린 alerts.json). 읽음 표시는 reads.json으로 Mac과 맞춤 (서로 합치기만 함). 확인 실행은 Mac에서만
 const ghAlertsNs = (() => {
   const L = {};
-  let items = [];
+  let items = [], remote = new Set(), busy = null, again = false;
   const reads = () => { try { return JSON.parse(localStorage.getItem(GH_READ_KEY)) || {}; } catch (e) { return {}; } };
   const saveReads = o => { const ids = new Set(items.map(a => a.id)); o.read = (o.read || []).filter(id => ids.has(id)); localStorage.setItem(GH_READ_KEY, JSON.stringify(o)); };
   const pack = () => { const r = reads(); return { items, read: r.read || [], openedAt: r.openedAt || '', run: { running: false, status: '새 글 확인은 Mac에서 실행됩니다' } }; };
+  const readIds = t => { try { return new Set((JSON.parse(t).read || []).map(String)); } catch (e) { return new Set(); } };
+  // 저장소의 읽음 기록을 받아 합치고, 이 기기에만 있는 것은 올림. 실패하면 다음 확인(30초) 때 다시
+  async function syncReadsOnce() {
+    for (let i = 0; i < 3; i++) {
+      const r = await GH.get('reads.json');
+      if (r) remote = readIds(r.text);
+      const o = reads(), miss = (o.read || []).filter(id => !remote.has(id));
+      o.read = [...new Set([...(o.read || []), ...remote])]; saveReads(o);
+      if (!miss.length) return;
+      const next = new Set([...remote, ...miss]);
+      try { await GH.put('reads.json', JSON.stringify({ read: [...next] }), '폰에서 읽음'); remote = next; return; }
+      catch (e) { if (!e || e.status !== 409) throw e; GH.etag['reads.json'] = ''; }
+    }
+  }
+  function syncReads() {
+    if (busy) { again = true; return busy; }
+    busy = (async () => { try { do { again = false; await syncReadsOnce(); } while (again); } catch (e) {} finally { busy = null; } })();
+    return busy;
+  }
   const ns = {
     remote: true,
-    async alerts() { const r = await GH.get('alerts.json'); if (r && r.text) items = JSON.parse(r.text).items || []; return pack(); },
-    async refresh() { try { const r = await GH.get('alerts.json'); if (r && r.text) { items = JSON.parse(r.text).items || []; (L.alerts || []).forEach(f => f(pack())); } } catch (e) {} },
-    async markRead(ids) { const o = reads(); o.read = [...new Set([...(o.read || []), ...ids])]; saveReads(o); },
+    async alerts() { const r = await GH.get('alerts.json'); if (r && r.text) items = JSON.parse(r.text).items || []; await syncReads(); return pack(); },
+    async refresh() {
+      try {
+        const r = await GH.get('alerts.json'), before = JSON.stringify(reads().read || []);
+        if (r && r.text) items = JSON.parse(r.text).items || [];
+        await syncReads();
+        if ((r && r.text) || JSON.stringify(reads().read || []) !== before) (L.alerts || []).forEach(f => f(pack()));
+      } catch (e) {}
+    },
+    async markRead(ids) { const o = reads(); o.read = [...new Set([...(o.read || []), ...ids])]; saveReads(o); await syncReads(); },
     async markOpened() { const o = reads(); o.openedAt = new Date().toISOString(); saveReads(o); },
     async run() {}, async stop() {},
     open(url) { window.open(url, '_blank', 'noopener'); return Promise.resolve(); },
