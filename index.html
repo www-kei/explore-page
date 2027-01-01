@@ -375,6 +375,18 @@
   main { margin:0 0 64px; padding:0 18px; }
   .composer { background:none; border:none; border-radius:0; padding:20px 0 20px; gap:12px; border-bottom:1px solid var(--n200); }
   .composer .crow > .catbtn, .composer #kwInput, .composer .price input, .composer .crow > button.primary { height:38px; }
+  /* 등록한 키워드 검색 */
+  .findbar { position:relative; padding-top:20px; }
+  .findbar + .composer { padding-top:12px; }
+  .findbar input { display:block; width:100%; height:38px; box-sizing:border-box; padding:0 92px 0 36px; }
+  .findbar svg { position:absolute; left:12px; bottom:11px; color:var(--n400); pointer-events:none; }
+  #findCount { position:absolute; right:40px; bottom:0; line-height:38px; font-size:13px; color:var(--n600); pointer-events:none; }
+  #findClear { position:absolute; right:4px; bottom:4px; width:30px; height:30px; padding:0; }
+  #findNone { padding:28px 0; text-align:center; font-size:14px; color:var(--n600); }
+  body.finding .fhide { display:none !important; }
+  body.finding:not(.drag-group) .group.closed .gbody, body.finding:not(.drag-super) .super.closed .sbody { display:block; }   /* 접힌 분류 안의 결과도 보임 (접힘 상태는 그대로) */
+  body.finding .ghead .toggle, body.finding .shead .toggle { visibility:hidden; }
+  input.kwname.fhit, input.subname.fhit { background:#FFF1B8; }
   .composer .catbtn { background:var(--n50); border-color:transparent; border-radius:10px; color:var(--n600); font-size:14px; }
   .composer .catbtn.on, #groupBtn.on, #superBtn.on, #siteBtn.on { background:var(--n100); color:var(--n900); border-color:transparent; }
   .composer .price input { border-radius:10px; color:var(--n900); }
@@ -711,6 +723,12 @@
 </aside>
 <main>
  <div class="col-main">
+  <div class="findbar" role="search">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+    <input id="findInput" placeholder="키워드 검색" aria-label="등록한 키워드 검색" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <span id="findCount" aria-live="polite"></span>
+    <button type="button" class="icon" id="findClear" title="검색 지우기 (Esc)" aria-label="검색 지우기" hidden>✕</button>
+  </div>
   <section class="composer">
     <form class="crow" id="kwForm">
       <button type="button" class="catbtn" id="superBtn">대분류 ▾</button>
@@ -745,6 +763,7 @@
     <button type="button" class="addgroup" id="addGroupBtn">+ 분류</button>
     <button type="button" class="sortbtn" id="sortAllBtn" title="대분류·분류와 모든 분류의 키워드를 숫자 → abc → ㄱㄴㄷ 순으로 정렬 (⌘Z로 되돌리기)">가나다 정렬</button>
   </div>
+  <div id="findNone" hidden></div>
   <section id="loose"></section>
   <div id="groups"></div>
  </div>
@@ -830,6 +849,35 @@ function siteGroupRank(site) {
   return sgRank.map.get(g.id);
 }
 // 목록에 사이트 분류가 바뀌는 곳마다 작은 제목을 넣는 도우미 (연필 목록·등록 칸 목록)
+// ── 등록한 키워드 검색 (등록 칸 위) ──
+// 키워드·서브 이름에 검색어가 든 줄만 보임. 대소문자·띄어쓰기 무시. 화면에서 숨기기만 하고 데이터(순서·접힘)는 그대로, 저장 안 함
+let findQ = '';
+const findNorm = t => String(t || '').normalize('NFC').toLowerCase().replace(/\s+/g, '');
+const findHit = t => !!findQ && findNorm(t).includes(findQ);
+const findSub = item => item.subs.some(findHit);   // 접어 둔 서브도 검색에 걸리면 펼쳐 보임
+function paintFind(li) { li.querySelectorAll('.kwname, .subname').forEach(n => n.classList.toggle('fhit', findHit(n.value))); }
+function applyFind() {
+  document.body.classList.toggle('finding', !!findQ);
+  let n = 0;
+  document.querySelectorAll('li.kwrow').forEach(li => {
+    const it = li._item, sub = findSub(it), ok = !findQ || sub || findHit(it.q);
+    if (it.fold && !!li.querySelector('.subterms') !== sub) li._draw();
+    li.classList.toggle('fhide', !ok); paintFind(li);
+    if (findQ && ok) n++;
+  });
+  document.querySelectorAll('section.group, section.super').forEach(s => s.classList.toggle('fhide', !!findQ && !s.querySelector('li.kwrow:not(.fhide)')));
+  document.getElementById('findCount').textContent = findQ ? n + '개' : '';
+  const inp = document.getElementById('findInput'), none = document.getElementById('findNone');
+  document.getElementById('findClear').hidden = !inp.value;
+  none.hidden = !findQ || n > 0;
+  none.textContent = none.hidden ? '' : `'${inp.value.trim()}'이(가) 들어간 키워드가 없습니다`;
+}
+function setFind(v) {
+  const q = findNorm(v);
+  if (q !== findQ) { findQ = q; clearSel(); if (subSel.item) setSubSel(null, []); }   // 숨겨진 줄이 선택된 채 지워지지 않게
+  applyFind();
+}
+function clearFind() { document.getElementById('findInput').value = ''; setFind(''); }
 function groupLabeler(panel) {
   let last;
   return site => {
@@ -2683,8 +2731,9 @@ function renderKeyword(arr, item) {
     wrapWatch.observe(detail);
     li.append(l1, detail);
     if (addRow) li.append(addRow);
-    if (item.subs.length && !item.fold) li.append(subWrap);
+    if (item.subs.length && (!item.fold || findSub(item))) li.append(subWrap);
     li.append(del, ...panels);
+    paintFind(li);
     // 추천 칸만 바꿔 그림 (같은 줄의 입력칸은 그대로)
     let sugEl = null;
     li._drawSug = () => {
@@ -3467,6 +3516,7 @@ function render() {
   if (sel.kind === 'group') sel.items = new Set([...sel.items].filter(id => state.groups.some(g => g.id === id)));
   if (!sel.items.size) sel.kind = null;
   paintSel();
+  applyFind();
 }
 
 // ─────────────────────────────────────────────
@@ -4147,9 +4197,22 @@ function revealAdded() {
   const items = lastAdded; lastAdded = [];
   const lis = [...document.querySelectorAll('li.kwrow')].filter(li => items.includes(li._item));
   if (!lis.length) return;
+  if (lis.some(li => li.classList.contains('fhide'))) clearFind();   // 검색 중 추가한 키워드가 숨겨지면 검색을 풂
   lis.forEach(li => { li.classList.remove('flash'); void li.offsetWidth; li.classList.add('flash'); });
   const r = lis[0].getBoundingClientRect();
   if (r.top < 0 || r.bottom > window.innerHeight - 40) lis[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+{
+  const inp = document.getElementById('findInput');
+  inp.addEventListener('input', () => setFind(inp.value));
+  inp.addEventListener('keydown', e => {
+    if (isIme(e)) return;
+    if (e.key === 'Enter') { e.preventDefault(); inp.blur(); }
+    if (e.key === 'Escape') { e.preventDefault(); clearFind(); }
+  });
+  document.getElementById('findClear').onclick = () => { clearFind(); inp.focus(); };
+  // 새 분류 만들기·전체 정렬·일괄 등록은 전체 목록에서 (빈 새 분류가 검색에 가려지지 않게)
+  document.addEventListener('click', e => { if (findQ && e.target.closest('.listtools button, .shead .addkw, #bulkBtn')) clearFind(); }, true);
 }
 // 한글 조합 중 Enter로 폼이 두 번 제출되지 않게
 document.getElementById('kwInput').addEventListener('keydown', e => { if (e.key === 'Enter' && isIme(e)) e.preventDefault(); });
