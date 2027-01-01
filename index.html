@@ -398,6 +398,8 @@
   .newgroup, #sidebar .sadd .catpanel .newgroup { width:34px; text-align:center; transition:width 120ms ease-out; }   /* '+'만 보이는 작은 칸, 누르면 넓어짐 */
   .newgroup:focus, #sidebar .sadd .catpanel .newgroup:focus { width:150px; text-align:left; }
   .newgroup::placeholder { color:var(--n600); font-weight:500; }
+  .sphead, .spfoot { flex-basis:100%; display:flex; flex-wrap:wrap; align-items:center; gap:6px; min-height:26px; }
+  .sphead > span { font-size:13px; color:var(--n600); margin-right:auto; }
   .catpanel .pnote, .spanel .note { color:var(--n400); }
   .ctxmenu { border:1px solid var(--n200); border-radius:10px; box-shadow:var(--shadow-float); padding:4px; }
   .ctxmenu button { border-radius:6px; color:var(--n900); background:none; }
@@ -2402,6 +2404,7 @@ function renderKeyword(arr, item) {
     const sitePanel = el('div', { className: 'catpanel pop sitepanel', hidden: openSitesFor !== item });   // 링크 바로 아래에 겹쳐서 표시
     // 상위 키워드의 사이트를 바꾸기 전에, 아직 상위를 따르던 서브 키워드는 지금 사이트로 고정 (상위 수정이 서브에 번지지 않게)
     const freezeSubs = () => item.subs.forEach(t => { item.subSites = item.subSites || {}; if (!item.subSites[t]) item.subSites[t] = item.sites.slice(); });
+    sitePanelHead(sitePanel, item, undefined, () => { openSitesFor = item; save(); draw(); });
     bulkBtns(sitePanel, () => { freezeSubs(); return item.sites; }, () => { openSitesFor = item; save(); draw(); });
     const visOrder = state.sites.filter(x => vis.has(x.id)).map(x => x.id);
     const labM = groupLabeler(sitePanel);
@@ -2416,6 +2419,7 @@ function renderKeyword(arr, item) {
       };
       sitePanel.append(b);
     });
+    sitePanelFoot(sitePanel, item, undefined, vis);
     siteBtn.onclick = () => {
       const open = sitePanel.hidden;
       document.querySelectorAll('.catpanel').forEach(p => p.hidden = true);
@@ -2513,10 +2517,11 @@ function renderKeyword(arr, item) {
       const out = el('button', { type: 'button', className: 'subout', title: '독립 키워드로 꺼내기' }, '꺼내기');
       out.onclick = () => subsToKeywords(item, [term], arr, arr.indexOf(item) + 1);   // 상위 키워드 바로 아래로
       // 서브 키워드의 사이트 편집 (연필): 바꾸면 이 서브만 따로 사이트를 가짐
-      const own = !!(item.subSites && item.subSites[term]);
-      const sbtn = el('button', { type: 'button', className: 'icon catbtn sitebtn' + (own ? ' own' : ''), title: own ? '이 서브 키워드의 검색 사이트 (상위 키워드와 다름)' : '이 서브 키워드의 검색 사이트 (지금은 상위 키워드와 같음)', innerHTML: EDIT_ICON });
+      const own = sitesEdited(item, term);
+      const sbtn = el('button', { type: 'button', className: 'icon catbtn sitebtn' + (own ? ' own' : ''), title: '이 서브 키워드의 검색 사이트 편집 (' + (own ? '직접 수정함' : '자동') + ')', innerHTML: EDIT_ICON });
       const sp = el('div', { className: 'catpanel pop sitepanel', hidden: !(openSitesFor && openSitesFor.item === item && openSitesFor.term === term) });
       const cur = subSitesOf(term);
+      sitePanelHead(sp, item, term, () => { openSitesFor = { item, term }; save(); draw(); });
       bulkBtns(sp, () => { item.subSites = item.subSites || {}; return item.subSites[term] = item.subSites[term] || item.sites.slice(); }, () => { openSitesFor = { item, term }; save(); draw(); });
       const labS = groupLabeler(sp);
       state.sites.filter(x => vis.has(x.id)).forEach(site => {
@@ -2531,11 +2536,7 @@ function renderKeyword(arr, item) {
         };
         sp.append(b);
       });
-      if (own) {
-        const reset = el('button', { type: 'button', className: 'cchip clear' }, '상위 키워드와 같게');
-        reset.onclick = () => { delete item.subSites[term]; openSitesFor = { item, term }; save(); draw(); };
-        sp.append(reset);
-      }
+      sitePanelFoot(sp, item, term, vis);
       sbtn.onclick = () => {
         const open = sp.hidden;
         document.querySelectorAll('.catpanel').forEach(p => p.hidden = true);
@@ -4013,6 +4014,47 @@ function resolveSites(list, x, rule, pick) {
     x.rs = rule;
   }
   return [applyEx(rule, x), x];
+}
+// ── 사이트 목록의 상태 줄(자동 / 직접 수정함 · 되돌리기)과 '이 언어 키워드 모두에 켜기' ──
+const siteEx = (item, term) => (term === undefined ? item.ex : (item.subEx || {})[term]) || null;
+const siteListOf = (item, term) => term === undefined ? item.sites : (item.subSites || {})[term] || item.sites;
+const sitesEdited = (item, term) => { const x = siteEx(item, term); return !!x && !sameSet(siteListOf(item, term), existing(x.rs || [])); };
+const langName = c => (SUGGEST_LANGS.find(l => l[0] === c) || [c, c])[1];
+function sitePanelHead(panel, item, term, after) {
+  const text = term === undefined ? item.q : term, langs = langsOfText(text), edited = sitesEdited(item, term);
+  const kind = langs.length ? langs.map(langName).join('·') : /[\uac00-\ud7a3\u3131-\u318e]/.test(text) ? '한글' : '숫자·기호';
+  const head = el('div', { className: 'sphead' });
+  head.append(el('span', {}, `${kind} · ${edited ? '직접 수정함' : '자동'}`));
+  if (edited) {
+    const b = el('button', { type: 'button', className: 'cchip clear', title: '직접 켜고 끈 것을 지우고 언어·분류 규칙대로' }, '자동으로 되돌리기');
+    b.onclick = () => { if (term === undefined) delete item.ex; else delete item.subEx[term]; after(); };   // 예외가 없으면 save() 때 규칙대로 다시 계산
+    head.append(b);
+  }
+  panel.append(head);
+}
+// 직접 켠 사이트를 그 언어의 규칙으로. 언어가 없는(국내) 사이트는 언어를 달면 한글 키워드에서 꺼지므로 제외, 영어는 이미 모든 사이트라 필요 없음
+function sitePanelFoot(panel, item, term, vis) {
+  const langs = langsOfText(term === undefined ? item.q : term), x = siteEx(item, term);
+  if (!x || !langs.length || langs.includes('en')) return;
+  const picked = siteListOf(item, term).filter(id => vis.has(id) && !(x.rs || []).includes(id)).map(siteById)
+    .filter(t => t && !t.kind && !ALWAYS_SITES.includes(t.id) && siteLangs(t).length);
+  if (!picked.length) return;
+  const names = picked.length > 2 ? `${picked[0].name} 외 ${picked.length - 1}개` : picked.map(t => t.name).join(', ');
+  const foot = el('div', { className: 'spfoot' });
+  langs.forEach(code => {
+    const b = el('button', { type: 'button', className: 'cchip', title: picked.map(t => t.name).join(', ') + '\n사이드바 사이트의 지구본에서 바꿀 수 있습니다' }, `${names}: ${langName(code)} 키워드 모두에 켜기`);
+    b.onclick = () => {
+      const ids = picked.map(t => t.id), list = siteListOf(item, term);
+      picked.forEach(t => { const cur = siteLangs(t); t.langs = SUGGEST_LANGS.map(l => l[0]).filter(c => c === code || cur.includes(c)); });
+      // 이제 규칙으로 켜지므로 이 키워드의 예외에서는 뺌
+      x.on = x.on.filter(id => !ids.includes(id));
+      ids.forEach(id => { const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); });
+      save(); render();
+      toast(`${names}: ${langName(code)} 키워드 모두에 켬`, rowOf(item));
+    };
+    foot.append(b);
+  });
+  panel.append(foot);
 }
 function syncSites() {
   const each = (arr, g) => arr.forEach(k => {
